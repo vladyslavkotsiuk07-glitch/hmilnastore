@@ -76,7 +76,7 @@ function parseCSV(t){
 let cat="";
 function render(){
   const q=$("q").value.trim().toLowerCase();
-  const cats=[...new Set(items.map(i=>i["Категорія"]))];
+  const cats=[...new Set([...items.map(i=>i["Категорія"]),"Пиво в банках","Снеки","Сири та м’ясні закуски","Безалкогольне","Риба та морепродукти"])];
   if(!cat) cat=cats[0];
   $("chips").innerHTML=[...cats,"Новинки"].map(c=>`<button aria-pressed="${!q&&c==cat}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
   const isNew=i=>i["Новинка"].toLowerCase()=="так";
