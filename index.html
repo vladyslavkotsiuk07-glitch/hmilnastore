@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Хмільна Діжка — магазин розливного пива</title>
+<link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;700&family=Oswald:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d2117;--line:#b8652b;--gold:#ffc02e;--or:#e8942a;--cr:#f6ecd2}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--cr);font:16px/1.5 Lora,serif;padding:16px}
+main,header,footer{max-width:960px;margin:0 auto}
+header{text-align:center;padding:16px 0;border-bottom:3px double var(--line)}
+h1,h2{font-family:Oswald,sans-serif;text-transform:uppercase;letter-spacing:.06em}
+h1{font-size:clamp(2.2rem,8vw,4rem);line-height:1.15}h1 span{display:block;color:var(--or)}
+#status{color:var(--gold)}
+input{width:100%;margin:16px 0;padding:12px;background:#0a1a12;color:var(--cr);border:1px solid var(--line);border-radius:8px;font:inherit}
+section{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{color:var(--or)}
+.item{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;padding:10px 0;border-top:1px solid #ffffff1a}
+.name{flex:1 1 240px}.name small{display:block;opacity:.7}
+.new{background:var(--or);color:var(--bg);border-radius:4px;padding:0 6px;font-size:.75rem;font-weight:700;margin-left:6px}
+.prices{display:grid;grid-template-columns:repeat(5,minmax(52px,1fr));flex:1 1 300px;text-align:right}
+.prices b{color:var(--gold);white-space:nowrap}.prices small{display:block;opacity:.6}
+.photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.photos img{width:100%;height:200px;object-fit:cover;border-radius:8px}
+a{color:var(--gold)}iframe{width:100%;height:280px;border:0;border-radius:8px}
+dialog{margin:auto;background:var(--bg);color:var(--cr);border:2px solid var(--line);border-radius:12px;padding:24px;text-align:center}
+dialog::backdrop{background:#000e}
+button{margin:12px 6px 0;padding:10px 24px;border:1px solid var(--line);border-radius:8px;background:var(--gold);color:var(--bg);font:700 1rem Lora,serif;cursor:pointer}
+footer{text-align:center;padding:16px}
+</style>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Хмільна <span>Діжка</span></h1><p>магазин розливного пива</p><p id="status"></p></header>
+<main>
+<input id="q" type="search" placeholder="Пошук: назва або опис" aria-label="Пошук">
+<nav id="chips" aria-label="Категорії"></nav>
+<div id="menu" aria-live="polite">Завантажуємо меню…</div>
+<section><h2>Фото</h2><div class="photos" id="photos"></div></section>
+<section><h2>Контакти</h2><p id="contacts"></p><iframe id="map" title="Карта" loading="lazy"></iframe></section>
+</main>
+<footer>18+. Надмірне вживання алкоголю шкодить вашому здоров’ю.</footer>
+<dialog id="info"></dialog>
+<dialog id="age"><h2>Вам є 18 років?</h2><button id="yes">Так</button><button id="no">Ні</button></dialog>
+<script>
+// ===== НАЛАШТУВАННЯ: змініть на свої =====
+const CFG = {
+  sheetId: "",                       // ID Google Таблиці (порожньо = файл menu.csv)
+  address: "Київ, вул. Хрещатик, 1", // приклад
+  phone: "+380000000000",
+  email: "shop@example.com",
+  open: "10:00", close: "22:00"      // щодня, за київським часом
+};
+// =========================================
+const $ = id => document.getElementById(id);
+const esc = s => String(s||"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const sizes = ["0.5","1","1.5","2","3"];
+let items = [];
+
+function parseCSV(t){
+  const rows=[]; let row=[], v="", quoted=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(quoted){ if(c=='"'){ if(t[i+1]=='"'){v+='"';i++} else quoted=false } else v+=c }
+    else if(c=='"') quoted=true;
+    else if(c==','){row.push(v);v=""}
+    else if(c=='\n'){row.push(v);rows.push(row);row=[];v=""}
+    else if(c!='\r') v+=c;
+  }
+  if(v||row.length){row.push(v);rows.push(row)}
+  const head=rows.shift().map(h=>h.trim());
+  return rows.map(r=>Object.fromEntries(head.map((h,i)=>[h,(r[i]||"").trim()]))).filter(o=>o["Назва"]);
+}
+
+let cat="";
+function render(){
+  const q=$("q").value.trim().toLowerCase();
+  const cats=[...new Set(items.map(i=>i["Категорія"]))];
+  if(!cat) cat=cats[0];
+  $("chips").innerHTML=[...cats,"Новинки"].map(c=>`<button aria-pressed="${!q&&c==cat}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
+  const isNew=i=>i["Новинка"].toLowerCase()=="так";
+  const list=items.map((i,n)=>[i,n]).filter(([i])=>q?(i["Назва"]+" "+i["Опис"]).toLowerCase().includes(q):cat=="Новинки"?isNew(i):i["Категорія"]==cat);
+  $("menu").innerHTML=list.map(([i,n])=>`<button class="card" data-n="${n}"><i style="background-image:url(${/вино/i.test(i["Категорія"])?"wine":/пиво/i.test(i["Категорія"])?"beer":"other"}.svg)"></i>${esc(i["Назва"])}${isNew(i)?'<span class="new">Новинка</span>':""}</button>`).join("")||"<p>Нічого не знайдено.</p>";
+}
+$("chips").onclick=e=>{const c=e.target.dataset.c;if(c){cat=c;$("q").value="";render()}};
+$("menu").onclick=e=>{const b=e.target.closest(".card");if(!b)return;const i=items[b.dataset.n];
+  $("info").innerHTML=`<h2>${esc(i["Назва"])}</h2><p>${esc(i["Опис"])}</p><ul>${sizes.filter(s=>i[s]).map(s=>`<li><span>${s} л</span><b>${esc(i[s])} грн</b></li>`).join("")}</ul><form method="dialog"><button>Закрити</button></form>`;
+  $("info").showModal()};
+
+const url = CFG.sheetId
+  ? `https://docs.google.com/spreadsheets/d/${CFG.sheetId}/gviz/tq?tqx=out:csv&headers=1`
+  : "menu.csv";
+fetch(url,{cache:"no-store"})
+  .then(r=>{if(!r.ok) throw 0; return r.text()})
+  .then(t=>{items=parseCSV(t);render()})
+  .catch(()=>$("menu").textContent="Не вдалося завантажити меню. Оновіть сторінку.");
+$("q").oninput=render;
+
+function status(){
+  const now=new Date().toLocaleTimeString("en-GB",{timeZone:"Europe/Kyiv",hour:"2-digit",minute:"2-digit"});
+  $("status").textContent=now>=CFG.open&&now<CFG.close
+    ? `Зараз відчинено, до ${CFG.close}` : `Зараз зачинено. Працюємо ${CFG.open}–${CFG.close}`;
+}
+status(); setInterval(status,60000);
+
+$("contacts").innerHTML=`${esc(CFG.address)}<br><a href="tel:${CFG.phone}">${CFG.phone}</a><br><a href="mailto:${CFG.email}">${CFG.email}</a>`;
+$("map").src="https://maps.google.com/maps?output=embed&q="+encodeURIComponent(CFG.address);
+// фото: покладіть у репозиторій 1.jpg, 2.jpg, 3.jpg
+[1,2,3].forEach(n=>{const im=new Image();im.alt="Фото магазину";im.onload=()=>$("photos").append(im);im.src=n+".jpg"});
+
+let adult=false; try{adult=localStorage.getItem("adult")}catch(e){}
+if(!adult){$("age").showModal();$("age").oncancel=e=>e.preventDefault()}
+$("yes").onclick=()=>{try{localStorage.setItem("adult","1")}catch(e){}$("age").close()};
+$("no").onclick=()=>$("age").innerHTML="<h2>Вхід лише з 18 років</h2>";
+</script>
+</body>
+</html>
