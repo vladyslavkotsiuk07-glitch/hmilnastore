@@ -1,0 +1,45 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Адмін-панель</title>
+<style>body{background:#0d2117;color:#f6ecd2;font:16px system-ui;max-width:520px;margin:auto;padding:16px}input,button,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;font:inherit;border-radius:8px;border:1px solid #b8652b}button{background:#ffc02e;color:#111}input[type=checkbox]{width:auto}li{margin:8px 0}li button{width:auto;margin-left:6px;padding:4px 10px}</style></head><body>
+<h2>Адмін-панель</h2><input id="token" type="password" placeholder="Токен GitHub"><button id="login">Увійти</button><p id="msg" role="status"></p>
+<form id="f" hidden></form><ul id="list"></ul>
+<script>
+const $=id=>document.getElementById(id), C=["Категорія","Назва","Опис","0.5","1","1.5","2","3","Ціна","Новинка","Країна","Фото","Сховати"];
+const api=`https://api.github.com/repos/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/contents/`;
+let items=[],sha="",edit=-1,busy=false;
+function parseCSV(t){
+  const rows=[]; let row=[], v="", quoted=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(quoted){ if(c=='"'){ if(t[i+1]=='"'){v+='"';i++} else quoted=false } else v+=c }
+    else if(c=='"') quoted=true;
+    else if(c==','){row.push(v);v=""}
+    else if(c=='\n'){row.push(v);rows.push(row);row=[];v=""}
+    else if(c!='\r') v+=c;
+  }
+  if(v||row.length){row.push(v);rows.push(row)}
+  const head=rows.shift().map(h=>h.trim());
+  return rows.map(r=>Object.fromEntries(head.map((h,i)=>[h,(r[i]||"").trim()]))).filter(o=>o["Назва"]);
+}
+const say=t=>$("msg").textContent=t;
+const gh=async(p,o={})=>{const r=await fetch(api+p,{cache:"no-store",...o,headers:{Authorization:"Bearer "+$("token").value.trim()}});if(!r.ok)throw Error(r.status);return r.json()};
+const b64=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+async function load(){const d=await gh("menu.csv");sha=d.sha;items=parseCSV(new TextDecoder().decode(Uint8Array.from(atob(d.content.replace(/\n/g,"")),c=>c.charCodeAt(0))));draw()}
+async function save(){const q=v=>'"'+String(v||"").replace(/"/g,'""')+'"';
+ const t=[C,...items.map(i=>C.map(c=>i[c]))].map(r=>r.map(q).join(",")).join("\n");
+ const d=await gh("menu.csv",{method:"PUT",body:JSON.stringify({message:"menu",content:b64(t),sha})});sha=d.content.sha}
+function draw(){$("list").innerHTML="";items.forEach((i,n)=>{const li=document.createElement("li");li.textContent=i["Категорія"]+": "+i["Назва"];
+ for(const [t,fn] of [["Змінити",()=>fill(n)],["Видалити",()=>del(n)]]){const b=document.createElement("button");b.textContent=t;b.onclick=fn;li.append(b)}$("list").append(li)})}
+function fill(n){edit=n;const i=items[n]||{};$("f").reset();C.forEach(c=>{const e=$("f").elements[c];if(!e||c=="Фото")return;if(e.type=="checkbox")e.checked=i[c]=="так";else e.value=i[c]||""});scrollTo(0,0)}
+async function run(fn){if(busy)return;busy=true;say("Зберігаю…");try{await fn();draw();say("Готово. Сайт оновиться за 1–2 хвилини.")}catch(e){say("Помилка "+e.message+". Перевірте токен і увійдіть знову.");await load().catch(()=>{})}busy=false}
+function del(n){const b=$("list").children[n].lastChild;if(b.textContent!="Точно?"){b.textContent="Точно?";return}run(async()=>{items.splice(n,1);await save();edit=-1;$("f").reset()})}
+async function photo(file){const im=await createImageBitmap(file),k=Math.min(1,600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+ const name="img-"+Date.now()+".png";await gh(name,{method:"PUT",body:JSON.stringify({message:"photo",content:c.toDataURL("image/png").split(",")[1]})});return name}
+$("f").innerHTML=C.map(c=>c=="Фото"?'<label>Фото<input type="file" name="Фото" accept="image/*"></label>':c=="Новинка"||c=="Сховати"?`<label><input type="checkbox" name="${c}"> ${c}</label><br>`:`<input name="${c}" placeholder="${/^[\d.]+$/.test(c)?"Ціна за "+c+" л":c=="Ціна"?"Ціна за 1 шт":c}" ${c=="Назва"||c=="Категорія"?"required":""}>`).join("")+'<button>Зберегти</button><button type="button" id="clear">Нова позиція</button>';
+$("clear").onclick=()=>fill(-1);
+$("f").onsubmit=e=>{e.preventDefault();run(async()=>{const el=$("f").elements,i={...(items[edit]||{})};
+ C.forEach(c=>{if(c!="Фото")i[c]=el[c].type=="checkbox"?(el[c].checked?"так":""):el[c].value.trim()});
+ if(el["Фото"].files[0])i["Фото"]=await photo(el["Фото"].files[0]);
+ if(edit<0)items.push(i);else items[edit]=i;await save();edit=-1;$("f").reset()})};
+$("login").onclick=async()=>{try{await load();try{localStorage.setItem("token",$("token").value)}catch(e){}$("f").hidden=false;say("Вхід виконано")}catch(e){say("Не вдалося увійти: "+e.message)}};
+try{$("token").value=localStorage.getItem("token")||""}catch(e){}
+</script></body></html>

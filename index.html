@@ -36,6 +36,7 @@ footer{text-align:center;padding:16px}
 <main>
 <input id="q" type="search" placeholder="Пошук: назва або опис" aria-label="Пошук">
 <nav id="chips" aria-label="Категорії"></nav>
+<div id="filters"><select id="country" aria-label="Країна"></select><select id="max" aria-label="Ціна за 1 л"><option value="">Будь-яка ціна</option><option value="100">до 100 грн за 1 л</option><option value="150">до 150 грн за 1 л</option><option value="200">до 200 грн за 1 л</option></select></div>
 <div id="menu" aria-live="polite">Завантажуємо меню…</div>
 <section><h2>Фото</h2><div class="photos" id="photos"></div></section>
 <section><h2>Контакти</h2><p id="contacts"></p><iframe id="map" title="Карта" loading="lazy"></iframe></section>
@@ -43,16 +44,8 @@ footer{text-align:center;padding:16px}
 <footer>18+. Надмірне вживання алкоголю шкодить вашому здоров’ю.</footer>
 <dialog id="info"></dialog>
 <dialog id="age"><h2>Вам є 18 років?</h2><button id="yes">Так</button><button id="no">Ні</button></dialog>
+<script src="config.js"></script>
 <script>
-// ===== НАЛАШТУВАННЯ: змініть на свої =====
-const CFG = {
-  sheetId: "1dXOL6wUcANC98BP9XInNIGYQtZXjVr7_UPwDxHO0kgY",                       // ID Google Таблиці (порожньо = файл menu.csv)
-  address: "Київ, вул. Хрещатик, 1", // приклад
-  phone: "+380000000000",
-  email: "shop@example.com",
-  open: "10:00", close: "22:00"      // щодня, за київським часом
-};
-// =========================================
 const $ = id => document.getElementById(id);
 const esc = s => String(s||"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const sizes = ["0.5","1","1.5","2","3"];
@@ -80,12 +73,16 @@ function render(){
   if(!cat) cat=cats[0];
   $("chips").innerHTML=[...cats,"Новинки"].map(c=>`<button aria-pressed="${!q&&c==cat}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
   const isNew=i=>i["Новинка"].toLowerCase()=="так";
-  const list=items.map((i,n)=>[i,n]).filter(([i])=>q?(i["Назва"]+" "+i["Опис"]).toLowerCase().includes(q):cat=="Новинки"?isNew(i):i["Категорія"]==cat);
-  $("menu").innerHTML=list.map(([i,n])=>`<button class="card" data-n="${n}"><i style="background-image:url(${/вино/i.test(i["Категорія"])?"wine":/пиво/i.test(i["Категорія"])?"beer":"other"}.svg)"></i>${esc(i["Назва"])}${isNew(i)?'<span class="new">Новинка</span>':""}</button>`).join("")||"<p>Нічого не знайдено.</p>";
+  const lands=[...new Set(items.map(i=>i["Країна"]).filter(Boolean))].sort(), land=$("country").value, max=+$("max").value;
+  $("country").innerHTML='<option value="">Усі країни</option>'+lands.map(c=>`<option ${c==land?"selected":""}>${esc(c)}</option>`).join("");
+  const list=items.map((i,n)=>[i,n]).filter(([i])=>(q?(i["Назва"]+" "+i["Опис"]).toLowerCase().includes(q):cat=="Новинки"?isNew(i):i["Категорія"]==cat)
+    &&(!land||i["Країна"]==land)&&(!max||(i["1"]&&parseFloat(i["1"])<=max)));
+  $("menu").innerHTML=list.map(([i,n])=>`<button class="card" data-n="${n}">${i["Фото"]?`<img src="${esc(i["Фото"])}" alt="" onerror="this.remove()">`:`<i style="background-image:url(${/вино/i.test(i["Категорія"])?"wine":/пиво/i.test(i["Категорія"])?"beer":"other"}.svg)"></i>`}${esc(i["Назва"])}${isNew(i)?'<span class="new">Новинка</span>':""}</button>`).join("")||"<p>Нічого не знайдено.</p>";
 }
 $("chips").onclick=e=>{const c=e.target.dataset.c;if(c){cat=c;$("q").value="";render()}};
 $("menu").onclick=e=>{const b=e.target.closest(".card");if(!b)return;const i=items[b.dataset.n];
-  $("info").innerHTML=`<h2>${esc(i["Назва"])}</h2><p>${esc(i["Опис"])}</p><ul>${sizes.filter(s=>i[s]).map(s=>`<li><span>${s} л</span><b>${esc(i[s])} грн</b></li>`).join("")}</ul><form method="dialog"><button>Закрити</button></form>`;
+  $("info").innerHTML=`<h2>${esc(i["Назва"])}</h2>${i["Фото"]?`<img src="${esc(i["Фото"])}" alt="" onerror="this.remove()">`:""}<p>${esc(i["Країна"])}</p><p>${esc(i["Опис"])}</p><ul>${sizes.filter(s=>i[s]).map(s=>`<li><span>${s} л</span><b>${esc(i[s])} грн</b></li>`).join("")}</ul><form method="dialog"><button>Закрити</button></form>`;
+  if(i["Ціна"]) $("info").querySelector("ul").innerHTML=`<li><span>за 1 шт</span><b>${esc(i["Ціна"])} грн</b></li>`;
   $("info").showModal()};
 
 const url = CFG.sheetId
@@ -93,9 +90,9 @@ const url = CFG.sheetId
   : "menu.csv";
 fetch(url,{cache:"no-store"})
   .then(r=>{if(!r.ok) throw 0; return r.text()})
-  .then(t=>{items=parseCSV(t);render()})
+  .then(t=>{items=parseCSV(t).filter(i=>(i["Сховати"]||"").toLowerCase()!="так");render()})
   .catch(()=>$("menu").textContent="Не вдалося завантажити меню. Оновіть сторінку.");
-$("q").oninput=render;
+$("q").oninput=$("country").onchange=$("max").onchange=render;
 
 function status(){
   const now=new Date().toLocaleTimeString("en-GB",{timeZone:"Europe/Kyiv",hour:"2-digit",minute:"2-digit"});
